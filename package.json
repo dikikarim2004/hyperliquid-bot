@@ -1,0 +1,47 @@
+{
+  "name": "meridian-hl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agen trading otonom multi-user untuk Hyperliquid (spot / perp), terinspirasi dari yunus-0x/meridian",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:deploy": "prisma migrate deploy",
+    "dev:api": "tsx watch src/api/server.ts",
+    "dev:worker": "tsx watch src/workers/index.ts",
+    "start:api": "tsx src/api/server.ts",
+    "start:worker": "tsx src/workers/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "smoke:hl": "tsx scripts/hl-smoke.ts",
+    "approve-agent": "tsx scripts/approve-agent.ts",
+    "gen-key": "tsx scripts/gen-encryption-key.ts"
+  },
+  "dependencies": {
+    "@nktkas/hyperliquid": "0.33.3",
+    "@prisma/adapter-pg": "7.10.0",
+    "@prisma/client": "7.10.0",
+    "bcryptjs": "^2.4.3",
+    "bullmq": "^5.16.0",
+    "dotenv": "^17.3.1",
+    "fastify": "^5.0.0",
+    "ioredis": "^5.4.1",
+    "jsonrepair": "^3.13.3",
+    "jsonwebtoken": "^9.0.2",
+    "openai": "^4.73.0",
+    "pg": "^8.11.0",
+    "viem": "^2.21.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.0",
+    "prisma": "7.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

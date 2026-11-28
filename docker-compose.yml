@@ -1,0 +1,19 @@
+# Opsional: PostgreSQL + Redis lewat Docker (alternatif dari instalasi apt di WSL).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: meridian
+      POSTGRES_PASSWORD: meridian
+      POSTGRES_DB: meridian_hl
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  redis:
+    image: redis:7
+    # BullMQ merekomendasikan noeviction agar job tidak terhapus saat memori penuh
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    volumes: ["redisdata:/data"]
+volumes:
+  pgdata:
+  redisdata:

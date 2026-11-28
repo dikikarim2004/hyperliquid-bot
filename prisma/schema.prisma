@@ -1,0 +1,160 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum HlEnv {
+  TESTNET
+  MAINNET
+}
+
+enum MarketType {
+  PERP
+  SPOT
+}
+
+enum PositionSide {
+  LONG
+  SHORT
+}
+
+enum PositionStatus {
+  OPEN
+  CLOSED
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  createdAt    DateTime    @default(now())
+  accounts     HlAccount[]
+}
+
+// Satu user bisa punya maksimal satu akun per environment (TESTNET dan/atau MAINNET).
+model HlAccount {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  env            HlEnv
+  label          String?
+  masterAddress  String   // alamat akun Hyperliquid milik user (untuk query data)
+  agentAddress   String   // alamat API wallet (agent) yang dipakai menandatangani order
+  agentKeyEnc    String   // private key API wallet, terenkripsi AES-256-GCM
+  agentVerified  Boolean  @default(false)
+  active         Boolean  @default(false)
+  dryRun         Boolean  @default(true)
+  config         Json     @default("{}")
+  telegramChatId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  positions Position[]
+  decisions Decision[]
+  lessons   Lesson[]
+  blacklist BlacklistEntry[]
+  runs      CycleRun[]
+
+  @@unique([userId, env])
+  @@index([active])
+}
+
+model Position {
+  id                String         @id @default(cuid())
+  accountId         String
+  account           HlAccount      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  market            MarketType
+  coin              String         // perp: "BTC"; spot: nama pair universe, mis. "PURR/USDC" atau "@107"
+  displayName       String?        // nama token dasar untuk spot
+  assetId           Int
+  side              PositionSide
+  strategy          String
+  status            PositionStatus @default(OPEN)
+  simulated         Boolean        @default(false)
+  leverage          Int?
+  marginMode        String?
+  entryPx           Float
+  size              Float          // satuan koin dasar
+  notionalUsd       Float
+  slPct             Float
+  slPx              Float?
+  slOid             String?        // oid order stop-loss trigger di exchange (string karena bisa > int32)
+  peakPnlPct        Float          @default(0)
+  pendingPeakPnlPct Float?
+  trailingActive    Boolean        @default(false)
+  lastMarkPx        Float?
+  lastPnlPct        Float?
+  openedAt          DateTime       @default(now())
+  closedAt          DateTime?
+  closeReason       String?
+  exitPx            Float?
+  realizedPnlUsd    Float?
+  realizedPnlPct    Float?
+  feesUsd           Float?
+  thesis            String?
+  signals           Json?
+  note              String?
+
+  @@index([accountId, status])
+  @@index([accountId, closedAt])
+}
+
+model Decision {
+  id        String    @id @default(cuid())
+  accountId String
+  account   HlAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role      String    // SCREENER | MANAGER | MONITOR | SYSTEM
+  type      String    // OPEN | CLOSE | STAY | SKIP | BLOCKED
+  coin      String?
+  summary   String
+  reason    String?
+  risks     Json?
+  metrics   Json?
+  rejected  Json?
+  createdAt DateTime  @default(now())
+
+  @@index([accountId, createdAt])
+}
+
+model Lesson {
+  id         String    @id @default(cuid())
+  accountId  String
+  account    HlAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role       String?   // SCREENER | MANAGER | null = semua
+  outcome    String    // good | neutral | poor | bad | manual
+  text       String
+  tags       String[]
+  positionId String?
+  createdAt  DateTime  @default(now())
+
+  @@index([accountId, createdAt])
+}
+
+model BlacklistEntry {
+  id        String    @id @default(cuid())
+  accountId String
+  account   HlAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  coin      String
+  reason    String?
+  createdAt DateTime  @default(now())
+
+  @@unique([accountId, coin])
+}
+
+model CycleRun {
+  id         String    @id @default(cuid())
+  accountId  String
+  account    HlAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  kind       String    // screening | management | monitor | learning
+  status     String    // running | ok | skipped | error
+  summary    String?
+  error      String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([accountId, startedAt])
+}
