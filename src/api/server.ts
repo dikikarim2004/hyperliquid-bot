@@ -6,10 +6,11 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { db } from "../db";
 import { getEnv } from "../env";
 import { encryptSecret } from "../crypto";
-import { deepMerge, resolveConfig } from "../accountConfig";
+import { resolveConfig } from "../accountConfig";
+import { deleteAccount, patchConfig, setActive, setDryRun, verifyAccount } from "../accountService";
 import { ConfigPatchSchema } from "./configSchema";
-import { QUEUE, enqueueNow, removeAccountSchedulers, syncAccountSchedulers } from "../queues";
-import { setRateLimiter, infoCall } from "../hl/client";
+import { QUEUE, enqueueNow } from "../queues";
+import { setRateLimiter } from "../hl/client";
 import { takeWeight } from "../hl/limiter";
 import { getFunds, loadCtx } from "../trading";
 import { agentLoop } from "../agent/loop";
@@ -64,7 +65,7 @@ async function main() {
     const b = cred.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "input tidak valid" });
     const u = await db().user.findUnique({ where: { email: b.data.email } });
-    if (!u || !(await bcrypt.compare(b.data.password, u.passwordHash))) return reply.code(401).send({ error: "email/password salah" });
+    if (!u || !u.passwordHash || !(await bcrypt.compare(b.data.password, u.passwordHash))) return reply.code(401).send({ error: "email/password salah" });
     return { token: jwt.sign({ sub: u.id }, env.JWT_SECRET, { expiresIn: "7d" }) };
   });
 
@@ -99,48 +100,38 @@ async function main() {
   // Verifikasi memakai info "userRole": respons role "agent" memuat alamat user (master) yang disetujui.
   app.post("/accounts/:id/verify", { preHandler: auth }, async (req: Req, reply) => {
     const acc = await ownAccount(req, reply); if (!acc) return;
-    const role: any = await infoCall(acc.env, "userRole", (c) => (c as any).userRole({ user: acc.agentAddress }));
-    const ok = role?.role === "agent" && String(role?.data?.user).toLowerCase() === acc.masterAddress.toLowerCase();
-    await db().hlAccount.update({ where: { id: acc.id }, data: { agentVerified: ok } });
-    return { verified: ok, role };
+    const r = await verifyAccount(acc);
+    return { verified: r.verified, role: r.role };
   });
 
   app.patch("/accounts/:id/config", { preHandler: auth }, async (req: Req, reply) => {
     const acc = await ownAccount(req, reply); if (!acc) return;
     const b = ConfigPatchSchema.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.flatten() });
-    const updated = await db().hlAccount.update({ where: { id: acc.id }, data: { config: deepMerge(acc.config ?? {}, b.data) as any } });
-    await syncAccountSchedulers(updated as any);
-    return publicAccount(updated);
+    return publicAccount(await patchConfig(acc, b.data));
   });
 
   app.patch("/accounts/:id/mode", { preHandler: auth }, async (req: Req, reply) => {
     const acc = await ownAccount(req, reply); if (!acc) return;
     const b = z.object({ dryRun: z.boolean() }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "dryRun (boolean) diperlukan" });
-    if (!b.data.dryRun) {
-      if (!acc.agentVerified) return reply.code(409).send({ error: "API wallet belum terverifikasi" });
-      if (acc.env === "MAINNET" && !env.ALLOW_MAINNET_LIVE) return reply.code(403).send({ error: "trading live MAINNET dimatikan di server (ALLOW_MAINNET_LIVE=false)" });
-    }
-    return publicAccount(await db().hlAccount.update({ where: { id: acc.id }, data: { dryRun: b.data.dryRun } }));
+    const r = await setDryRun(acc, b.data.dryRun);
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
+    return publicAccount(r.value);
   });
 
   app.post("/accounts/:id/activate", { preHandler: auth }, async (req: Req, reply) => {
     const acc = await ownAccount(req, reply); if (!acc) return;
-    const updated = await db().hlAccount.update({ where: { id: acc.id }, data: { active: true } });
-    await syncAccountSchedulers(updated as any);
-    return publicAccount(updated);
+    return publicAccount(await setActive(acc, true));
   });
   app.post("/accounts/:id/pause", { preHandler: auth }, async (req: Req, reply) => {
     const acc = await ownAccount(req, reply); if (!acc) return;
-    const updated = await db().hlAccount.update({ where: { id: acc.id }, data: { active: false } });
-    await removeAccountSchedulers(acc.id);
-    return publicAccount(updated);
+    return publicAccount(await setActive(acc, false));
   });
   app.delete("/accounts/:id", { preHandler: auth }, async (req: Req, reply) => {
     const acc = await ownAccount(req, reply); if (!acc) return;
-    await removeAccountSchedulers(acc.id);
-    await db().hlAccount.delete({ where: { id: acc.id } }); // kunci terenkripsi ikut terhapus
+    const r = await deleteAccount(acc); // kunci terenkripsi ikut terhapus; ditolak bila masih ada posisi live
+    if (!r.ok) return reply.code(r.status).send({ error: r.error });
     return { ok: true };
   });
 

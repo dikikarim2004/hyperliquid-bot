@@ -4,15 +4,19 @@
   "private": true,
   "type": "module",
   "description": "Agen trading otonom multi-user untuk Hyperliquid (spot / perp), terinspirasi dari yunus-0x/meridian",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "dev:api": "tsx watch src/api/server.ts",
     "dev:worker": "tsx watch src/workers/index.ts",
+    "dev:bot": "tsx watch src/telegram/bot.ts",
     "start:api": "tsx src/api/server.ts",
     "start:worker": "tsx src/workers/index.ts",
+    "start:bot": "tsx src/telegram/bot.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "smoke:hl": "tsx scripts/hl-smoke.ts",

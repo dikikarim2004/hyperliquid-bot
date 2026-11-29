@@ -16,3 +16,6 @@ npm run dev:worker   # terminal 2
 ```
 
 Bukan saran keuangan. Default dry-run. Baca bagian "Status verifikasi" dan "Hal yang BELUM terverifikasi" di dokumen sebelum live.
+
+## Bot Telegram
+Lihat `docs/TELEGRAM.md` (multiuser, testnet & mainnet, allowlist mainnet).
