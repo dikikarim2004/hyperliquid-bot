@@ -7,7 +7,10 @@ import { log } from "../logger";
 
 export interface TgUser { id: number; username?: string; is_bot?: boolean }
 export interface TgMessage { message_id: number; from?: TgUser; chat: { id: number; type: string }; text?: string }
-export interface TgUpdate { update_id: number; message?: TgMessage }
+export interface TgCallbackQuery { id: string; from: TgUser; message?: TgMessage; data?: string }
+export interface TgUpdate { update_id: number; message?: TgMessage; callback_query?: TgCallbackQuery }
+export interface InlineButton { text: string; callback_data: string } // callback_data: 1-64 byte
+export type Keyboard = InlineButton[][];
 
 export class TelegramError extends Error {
   constructor(message: string, public code?: number, public retryAfter?: number) { super(message); }
@@ -36,23 +39,29 @@ export const getMe = () => call<TgUser>("getMe", {});
 export const deleteWebhook = () => call<boolean>("deleteWebhook", {});
 
 export const getUpdates = (offset: number | undefined, timeoutSec = 25) =>
-  call<TgUpdate[]>("getUpdates", { offset, timeout: timeoutSec, allowed_updates: ["message"] }, (timeoutSec + 15) * 1000);
+  call<TgUpdate[]>("getUpdates", { offset, timeout: timeoutSec, allowed_updates: ["message", "callback_query"] }, (timeoutSec + 15) * 1000);
 
 /** Kirim teks polos (tanpa parse_mode, supaya isi dinamis tidak perlu di-escape). Potong bila > batas. */
-export async function sendMessage(chatId: string | number, text: string): Promise<void> {
-  for (const part of chunkText(text || "(kosong)")) {
+export async function sendMessage(chatId: string | number, text: string, keyboard?: Keyboard): Promise<void> {
+  const parts = chunkText(text || "(kosong)");
+  for (let i = 0; i < parts.length; i++) {
+    const body: Record<string, unknown> = { chat_id: chatId, text: parts[i] };
+    if (keyboard && i === parts.length - 1) body.reply_markup = { inline_keyboard: keyboard }; // tombol di potongan terakhir
     try {
-      await call("sendMessage", { chat_id: chatId, text: part });
+      await call("sendMessage", body);
     } catch (e) {
       if (e instanceof TelegramError && e.code === 429 && e.retryAfter) {
         await sleep((e.retryAfter + 1) * 1000);
-        await call("sendMessage", { chat_id: chatId, text: part });
+        await call("sendMessage", body);
       } else {
         throw e;
       }
     }
   }
 }
+
+/** Wajib dijawab untuk setiap callback query agar indikator loading di tombol berhenti. */
+export const answerCallbackQuery = (callbackQueryId: string) => call<boolean>("answerCallbackQuery", { callback_query_id: callbackQueryId });
 
 /** Best-effort: bot mungkin tidak berhak menghapus pesan; kegagalan tidak boleh menghentikan alur. */
 export async function deleteMessage(chatId: string | number, messageId: number): Promise<boolean> {

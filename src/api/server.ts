@@ -82,12 +82,13 @@ async function main() {
   app.post("/accounts", { preHandler: auth }, async (req: Req, reply) => {
     const b = createBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.flatten() });
-    if (await db().hlAccount.findUnique({ where: { userId_env: { userId: req.userId!, env: b.data.env } } })) return reply.code(409).send({ error: `akun ${b.data.env} sudah ada` });
+    const master = b.data.masterAddress.toLowerCase();
+    if (await db().hlAccount.findFirst({ where: { userId: req.userId!, env: b.data.env, masterAddress: { equals: master, mode: "insensitive" } } })) return reply.code(409).send({ error: `akun ${b.data.env} dengan alamat tersebut sudah ada` });
     const generated = !b.data.agentPrivateKey;
     const key = (b.data.agentPrivateKey ?? generatePrivateKey()) as `0x${string}`;
     const agentAddress = privateKeyToAccount(key).address;
     const acc = await db().hlAccount.create({
-      data: { userId: req.userId!, env: b.data.env, label: b.data.label, masterAddress: b.data.masterAddress, agentAddress, agentKeyEnc: encryptSecret(key, env.ENCRYPTION_KEY), telegramChatId: b.data.telegramChatId },
+      data: { userId: req.userId!, env: b.data.env, label: b.data.label, masterAddress: master, agentAddress, agentKeyEnc: encryptSecret(key, env.ENCRYPTION_KEY), telegramChatId: b.data.telegramChatId },
     });
     return {
       account: publicAccount(acc),

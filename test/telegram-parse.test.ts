@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunkText, isAddress, looksLikePrivateKey, matchPrefix, parseCommand, splitEnvArg } from "../src/telegram/parse";
+import { chunkText, isAddress, looksLikePrivateKey, matchPrefix, parseCommand, resolveWalletRef } from "../src/telegram/parse";
 
 test("parseCommand dasar, huruf besar, dan @bot", () => {
   assert.deepEqual(parseCommand("/Status  testnet", "MeridianBot"), { cmd: "status", args: ["testnet"] });
@@ -10,12 +10,34 @@ test("parseCommand dasar, huruf besar, dan @bot", () => {
   assert.equal(parseCommand("/bad-cmd"), null);
 });
 
-test("splitEnvArg: env eksplisit, satu akun, nol akun, dua akun tanpa env", () => {
-  assert.deepEqual(splitEnvArg(["mainnet", "x"], ["TESTNET"]), { env: "MAINNET", rest: ["x"] });
-  assert.deepEqual(splitEnvArg(["risk.maxLeverage", "3"], ["TESTNET"]), { env: "TESTNET", rest: ["risk.maxLeverage", "3"] });
-  assert.ok(splitEnvArg([], []).error);
-  const two = splitEnvArg(["risk.maxLeverage", "3"], ["TESTNET", "MAINNET"]);
-  assert.ok(two.error && !two.env, "tidak boleh menebak env bila ada dua akun");
+const W = (id: string, env: "TESTNET" | "MAINNET") => ({ id, env });
+
+test("resolveWalletRef: tanpa wallet -> error", () => {
+  assert.ok("error" in resolveWalletRef([], [], null));
+});
+test("resolveWalletRef: default = wallet aktif; satu-satunya wallet dipakai bila belum ada yang aktif", () => {
+  const ws = [W("a", "TESTNET"), W("b", "MAINNET")];
+  assert.deepEqual(resolveWalletRef(["risk.maxLeverage", "3"], ws, "b"), { idx: 1, rest: ["risk.maxLeverage", "3"] });
+  assert.deepEqual(resolveWalletRef(["x"], [W("a", "TESTNET")], null), { idx: 0, rest: ["x"] });
+  assert.deepEqual(resolveWalletRef(["x"], [W("a", "TESTNET")], "id-basi"), { idx: 0, rest: ["x"] }); // pointer aktif basi
+});
+test("resolveWalletRef: dua wallet tanpa yang aktif -> error (tidak menebak)", () => {
+  const r = resolveWalletRef(["x"], [W("a", "TESTNET"), W("b", "MAINNET")], null);
+  assert.ok("error" in r && /\/wallets use/.test(r.error));
+});
+test("resolveWalletRef: #n eksplisit, di luar jangkauan ditolak", () => {
+  const ws = [W("a", "TESTNET"), W("b", "MAINNET")];
+  assert.deepEqual(resolveWalletRef(["#2", "dry"], ws, "a"), { idx: 1, rest: ["dry"] });
+  assert.ok("error" in resolveWalletRef(["#3"], ws, "a"));
+  assert.ok("error" in resolveWalletRef(["#0"], ws, "a"));
+});
+test("resolveWalletRef: nama env memilih wallet env itu; bila banyak, aktif yang cocok atau minta #n", () => {
+  const ws = [W("a", "TESTNET"), W("b", "MAINNET"), W("c", "TESTNET")];
+  assert.deepEqual(resolveWalletRef(["mainnet", "live"], ws, "a"), { idx: 1, rest: ["live"] });
+  assert.deepEqual(resolveWalletRef(["testnet"], ws, "c"), { idx: 2, rest: [] });
+  const amb = resolveWalletRef(["testnet"], ws, "b");
+  assert.ok("error" in amb && /#1/.test(amb.error));
+  assert.ok("error" in resolveWalletRef(["mainnet"], [W("a", "TESTNET")], "a"));
 });
 
 test("matchPrefix", () => {
