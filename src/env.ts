@@ -14,6 +14,8 @@ export interface Env {
   API_PORT: number;
   ALLOW_MAINNET_LIVE: boolean;
   TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_ADMIN_IDS: string[]; // id numerik Telegram admin (boleh /allow, /deny, /users)
+  MAINNET_NOTIONAL_CAP_USD: number; // batas notional per posisi khusus MAINNET (0 = nonaktif)
   HL_IP_WEIGHT_BUDGET: number;
   WORKER_CONCURRENCY: number;
 }
@@ -45,6 +47,8 @@ export function getEnv(): Env {
     API_PORT: Number(process.env.API_PORT ?? 3000),
     ALLOW_MAINNET_LIVE: process.env.ALLOW_MAINNET_LIVE === "true",
     TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || undefined,
+    TELEGRAM_ADMIN_IDS: (process.env.TELEGRAM_ADMIN_IDS ?? "").split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)),
+    MAINNET_NOTIONAL_CAP_USD: Number(process.env.MAINNET_NOTIONAL_CAP_USD ?? 50),
     HL_IP_WEIGHT_BUDGET: Number(process.env.HL_IP_WEIGHT_BUDGET ?? 1000),
     WORKER_CONCURRENCY: Number(process.env.WORKER_CONCURRENCY ?? 5),
   };

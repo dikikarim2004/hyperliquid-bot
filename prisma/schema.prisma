@@ -27,12 +27,16 @@ enum PositionStatus {
   CLOSED
 }
 
+// User bisa berasal dari REST (email + password) atau dari Telegram (telegramUserId). Salah satunya terisi.
 model User {
-  id           String      @id @default(cuid())
-  email        String      @unique
-  passwordHash String
-  createdAt    DateTime    @default(now())
-  accounts     HlAccount[]
+  id               String      @id @default(cuid())
+  email            String?     @unique
+  passwordHash     String?
+  telegramUserId   String?     @unique // id numerik Telegram (string)
+  telegramUsername String?
+  mainnetAllowed   Boolean     @default(false) // allowlist: hanya user yang disetujui admin boleh MAINNET live
+  createdAt        DateTime    @default(now())
+  accounts         HlAccount[]
 }
 
 // Satu user bisa punya maksimal satu akun per environment (TESTNET dan/atau MAINNET).

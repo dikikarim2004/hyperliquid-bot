@@ -11,6 +11,7 @@ import { computeNotional } from "./sizing";
 import { formatSize } from "./hl/format";
 import { evaluateExit, pnlPctOf, type ExitConfig } from "./rules/exits";
 import { enqueueLearning } from "./queues";
+import { computeLive, effectiveNotionalCap, isRealPosition } from "./rules/liveness";
 import { recordLessonForPosition } from "./learning/lessons";
 import { notify } from "./notify";
 import { log, errMsg } from "./logger";
@@ -25,10 +26,13 @@ export interface AccountCtx {
 }
 
 export async function loadCtx(accountId: string): Promise<AccountCtx> {
-  const account: any = await db().hlAccount.findUnique({ where: { id: accountId } });
+  const account: any = await db().hlAccount.findUnique({ where: { id: accountId }, include: { user: true } });
   if (!account) throw new Error(`akun ${accountId} tidak ditemukan`);
   const env = account.env as HlEnv;
-  const live = !account.dryRun && account.agentVerified && (env === "TESTNET" || getEnv().ALLOW_MAINNET_LIVE);
+  const live = computeLive({
+    dryRun: account.dryRun, agentVerified: account.agentVerified, env,
+    allowMainnetLive: getEnv().ALLOW_MAINNET_LIVE, userMainnetAllowed: account.user?.mainnetAllowed === true,
+  });
   return { account, cfg: resolveConfig(account.config), env, live, agentKey: () => decryptSecret(account.agentKeyEnc, getEnv().ENCRYPTION_KEY) };
 }
 
@@ -126,7 +130,8 @@ export async function openPosition(ctx: AccountCtx, a: OpenArgs): Promise<Record
     equityUsd: funds.equityUsd,
     availableUsd: a.market === "PERP" ? funds.perpAvailableUsd : funds.spotAvailableUsd,
     riskPerTradePct: cfg.risk.riskPerTradePct, slPct, leverage,
-    maxPositionNotionalUsd: cfg.risk.maxPositionNotionalUsd, minOrderNotionalUsd: cfg.risk.minOrderNotionalUsd,
+    maxPositionNotionalUsd: effectiveNotionalCap(env, cfg.risk.maxPositionNotionalUsd, getEnv().MAINNET_NOTIONAL_CAP_USD),
+    minOrderNotionalUsd: cfg.risk.minOrderNotionalUsd,
   });
   if (sizing.notionalUsd <= 0) return block(`sizing: ${sizing.reason}`);
   let sizeStr: string;
@@ -182,7 +187,9 @@ export async function closePosition(ctx: AccountCtx, pos: any, reason: string): 
   if (pos.status !== "OPEN") return { ok: false, error: "posisi sudah tertutup" };
   const mids = await getMids(ctx.env);
   const mark = mids[pos.coin] ?? pos.lastMarkPx ?? pos.entryPx;
-  if (pos.simulated || !ctx.live) {
+  // Posisi nyata selalu lewat exchange walau akun sedang dry-run/tidak terverifikasi/mainnet dimatikan:
+  // kegagalan dilaporkan (bukan disimulasikan) agar DB tidak menyatakan "tertutup" saat exchange masih terbuka.
+  if (!isRealPosition(pos)) {
     const dir = pos.side === "LONG" ? 1 : -1;
     const fees = pos.notionalUsd * (ctx.cfg.risk.simFeePctPerSide / 100) * 2;
     return finalizeClose(ctx, pos, reason, mark, dir * (mark - pos.entryPx) * pos.size - fees, fees);
@@ -223,7 +230,8 @@ export async function monitorAccount(ctx: AccountCtx): Promise<string> {
   if (open.length === 0) return "tidak ada posisi";
   const mids = await getMids(ctx.env);
   const perp = open.some((p) => p.market === "PERP") ? await getPerpSnapshots(ctx.env) : [];
-  const state = ctx.live ? await getAccountState(ctx.env, ctx.account.masterAddress) : null;
+  const hasReal = open.some(isRealPosition);
+  const state = ctx.live || hasReal ? await getAccountState(ctx.env, ctx.account.masterAddress) : null;
   const exitCfg: ExitConfig = ctx.cfg.exits;
   let closed = 0;
   for (const pos of open) {
