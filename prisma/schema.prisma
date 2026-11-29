@@ -35,6 +35,7 @@ model User {
   telegramUserId   String?     @unique // id numerik Telegram (string)
   telegramUsername String?
   mainnetAllowed   Boolean     @default(false) // allowlist: hanya user yang disetujui admin boleh MAINNET live
+  activeAccountId  String?     // wallet (HlAccount) aktif = default untuk semua perintah bot; divalidasi saat dipakai
   createdAt        DateTime    @default(now())
   accounts         HlAccount[]
 }
@@ -63,7 +64,10 @@ model HlAccount {
   blacklist BlacklistEntry[]
   runs      CycleRun[]
 
-  @@unique([userId, env])
+  // Satu user boleh punya beberapa wallet per jaringan; satu alamat master hanya sekali per user+env.
+  // masterAddress disimpan huruf kecil oleh kode baru.
+  @@unique([userId, env, masterAddress])
+  @@index([userId])
   @@index([active])
 }
 

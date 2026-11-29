@@ -20,18 +20,37 @@ export function parseEnvName(s: string | undefined): HlEnv | null {
   return v === "testnet" ? "TESTNET" : v === "mainnet" ? "MAINNET" : null;
 }
 
-export interface EnvSplit { env?: HlEnv; rest: string[]; error?: string }
+export interface WalletRef { id: string; env: HlEnv }
 
 /**
- * Argumen pertama boleh nama env. Bila tidak diberikan dan user hanya punya SATU akun, akun itu dipakai.
- * Tidak pernah menebak env bila user punya dua akun (menghindari aksi di akun yang salah, terutama mainnet).
+ * Menentukan wallet target sebuah perintah dari argumen pertama:
+ *  - "#2"           -> wallet nomor 2 di daftar /wallets
+ *  - "testnet|mainnet" -> wallet env itu (bila ada beberapa: wallet aktif jika env-nya cocok, selain itu minta "#n")
+ *  - lainnya/kosong -> wallet AKTIF (atau satu-satunya wallet)
+ * Tidak pernah menebak bila ambigu.
  */
-export function splitEnvArg(args: string[], accountEnvs: HlEnv[]): EnvSplit {
-  const first = parseEnvName(args[0]);
-  if (first) return { env: first, rest: args.slice(1) };
-  if (accountEnvs.length === 1) return { env: accountEnvs[0], rest: args };
-  if (accountEnvs.length === 0) return { rest: args, error: "Anda belum punya akun. Buat dengan: /new testnet 0xALAMAT_HYPERLIQUID_ANDA" };
-  return { rest: args, error: "Anda punya akun TESTNET dan MAINNET. Sebutkan env: testnet atau mainnet." };
+export function resolveWalletRef(
+  args: string[], wallets: WalletRef[], activeId: string | null | undefined,
+): { idx: number; rest: string[] } | { error: string } {
+  if (wallets.length === 0) return { error: "Anda belum punya wallet. Buat/import lewat /wallets." };
+  const a0 = args[0] ?? "";
+  const num = /^#(\d+)$/.exec(a0);
+  if (num) {
+    const n = Number(num[1]);
+    return n >= 1 && n <= wallets.length ? { idx: n - 1, rest: args.slice(1) } : { error: `Wallet #${n} tidak ada. Lihat daftar di /wallets.` };
+  }
+  const env = parseEnvName(a0);
+  const activeIdx = activeId ? wallets.findIndex((w) => w.id === activeId) : -1;
+  if (env) {
+    const cands = wallets.map((w, i) => (w.env === env ? i : -1)).filter((i) => i >= 0);
+    if (cands.length === 0) return { error: `Anda belum punya wallet ${env}. Buat/import lewat /wallets.` };
+    if (cands.length === 1) return { idx: cands[0], rest: args.slice(1) };
+    if (activeIdx >= 0 && cands.includes(activeIdx)) return { idx: activeIdx, rest: args.slice(1) };
+    return { error: `Ada beberapa wallet ${env}. Tulis nomor wallet, mis. #${cands[0] + 1} (lihat /wallets).` };
+  }
+  if (activeIdx >= 0) return { idx: activeIdx, rest: args };
+  if (wallets.length === 1) return { idx: 0, rest: args };
+  return { error: "Belum ada wallet aktif. Pilih dulu: /wallets use #nomor" };
 }
 
 /** Cocokkan awalan id (min 6 karakter) ke tepat satu id. */

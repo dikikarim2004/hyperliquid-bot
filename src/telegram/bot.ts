@@ -6,50 +6,11 @@ import { getRedis } from "../redis";
 import { setRateLimiter } from "../hl/client";
 import { takeWeight } from "../hl/limiter";
 import { errMsg, log } from "../logger";
-import { deleteMessage, deleteWebhook, getMe, getUpdates, sendMessage, type TgUpdate } from "./api";
-import { handleMessage } from "./handlers";
-import { looksLikePrivateKey } from "./parse";
-import { allow, redisCounter } from "./ratelimit";
+import { deleteWebhook, getMe, getUpdates } from "./api";
+import { processUpdate } from "./dispatch";
 
 const OFFSET_KEY = "tg:offset";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// Per-user berurutan (tidak ada dua perintah user yang sama berjalan bersamaan), antar-user paralel.
-const tails = new Map<string, Promise<void>>();
-function enqueue(userId: string, fn: () => Promise<void>): void {
-  const prev = tails.get(userId) ?? Promise.resolve();
-  const next = prev.then(fn).catch((e) => log.error("handler gagal", { userId, error: errMsg(e) }));
-  tails.set(userId, next);
-  void next.then(() => { if (tails.get(userId) === next) tails.delete(userId); });
-}
-
-async function processUpdate(u: TgUpdate, botUsername: string | undefined): Promise<void> {
-  const msg = u.message;
-  if (!msg?.text || !msg.from || msg.from.is_bot) return;
-  if (msg.chat.type !== "private") return; // hanya chat pribadi: tidak ada kontrol akun dari grup
-  const userId = String(msg.from.id);
-  const chatId = String(msg.chat.id);
-
-  enqueue(userId, async () => {
-    try {
-      if (!(await allow(redisCounter(getRedis()), `tg:rl:${userId}`, 30, 60))) {
-        await sendMessage(chatId, "Terlalu banyak pesan. Tunggu sebentar.");
-        return;
-      }
-      // Private key tidak boleh lewat chat. Hapus pesannya (best-effort) dan peringatkan; JANGAN diproses/di-log.
-      if (looksLikePrivateKey(msg.text!)) {
-        await deleteMessage(chatId, msg.message_id);
-        await sendMessage(chatId, "Pesan Anda tampak berisi private key. Jangan pernah mengirim private key ke bot ini. Saya berusaha menghapusnya; bila itu kunci sungguhan, anggap SUDAH BOCOR dan pindahkan dana / ganti kunci.");
-        return;
-      }
-      const reply = await handleMessage({ userId, chatId, username: msg.from!.username, text: msg.text!, botUsername });
-      await sendMessage(chatId, reply);
-    } catch (e) {
-      log.error("perintah gagal", { userId, error: errMsg(e) });
-      await sendMessage(chatId, "Terjadi kesalahan saat memproses perintah. Coba lagi; jika berulang, hubungi admin.").catch(() => {});
-    }
-  });
-}
 
 async function main() {
   const env = getEnv();
@@ -70,7 +31,7 @@ async function main() {
       for (const u of updates) {
         offset = u.update_id + 1;
         await redis.set(OFFSET_KEY, String(offset)); // at-most-once: simpan sebelum diproses
-        await processUpdate(u, me.username);
+        void processUpdate(u, me.username); // dikerjakan di antrian per-user; polling tidak menunggu
       }
     } catch (e) {
       log.warn("polling gagal, coba lagi", { error: errMsg(e) });
